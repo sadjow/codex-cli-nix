@@ -196,7 +196,7 @@ nix develop -c python3 -m unittest discover -s tests
 
 This repository uses GitHub Actions to automatically check for new Codex versions hourly. When a new version is detected:
 
-1. The update script refreshes the release artifact hashes and verifies the build on Linux
+1. The update script refreshes the release artifact hashes and `flake.lock`, then verifies the build on Linux with that lock
 2. A pull request with the version update is created and squash-merged right away, because `main` has no required checks
 3. The merged commit is built and smoke-tested on Linux and macOS and pushed to Cachix
 4. Version tags are created and moved only after that build succeeds (`vX.Y.Z`, `vX`, `latest`)
