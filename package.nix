@@ -11,7 +11,7 @@
 , zstd
 , openssl
 , libcap
-, libz
+, zlib
 , bubblewrap
 , runtime ? "native"
 , nativeBinName ? "codex"
@@ -89,7 +89,7 @@ let
   runtimeConfig = {
     native = {
       nativeBuildInputs = [ gnutar gzip zstd makeWrapper ];
-      buildInputs = lib.optionals stdenv.hostPlatform.isLinux [ openssl libcap libz ];
+      buildInputs = lib.optionals stdenv.hostPlatform.isLinux [ openssl libcap zlib ];
       description = "OpenAI Codex CLI (Native Binary) - AI coding assistant in your terminal";
       binName = nativeBinName;
     };
