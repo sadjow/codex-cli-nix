@@ -19,7 +19,7 @@
 }:
 
 let
-  version = "0.177.1";
+  version = "0.177.3";
 
   platformMap = {
     "aarch64-darwin" = "aarch64-apple-darwin";
@@ -40,17 +40,17 @@ let
 
   # Daemon bootstrap copies this complete package, including its manifest.
   nativeHashes = {
-    "aarch64-apple-darwin" = "1d2kakiqz58da8qyiwvc05w715fkazizja2a8vylmxngbjkgq2gx";
-    "x86_64-apple-darwin" = "1f6qmqb64xrwpbr4xdjbhsnl78w691cvhb0yqf562wp64xbpslrn";
-    "x86_64-unknown-linux-musl" = "11vm2nmrk2nv5932v2dv47ckw1l68z38l1x4zqp7sri9nzcqqmqw";
-    "aarch64-unknown-linux-musl" = "00lrcarw9xc9bhi3n6al0ngvrhxqbjbmv082h2546fpyrk767d68";
+    "aarch64-apple-darwin" = "0zya3f43v90dnfwkx232c8pgsgh8jdzbslbpi6jjgsqhsdn6d1s4";
+    "x86_64-apple-darwin" = "1fa0kjyp0qx0sik26yps45sii2mjlqghs3wi2jfzbzlzisqhr3hw";
+    "x86_64-unknown-linux-musl" = "1njzfxyaylla8wrj70wdhzzbp8l82xw7m2ka4kgyh0v3cxi12kjp";
+    "aarch64-unknown-linux-musl" = "0nki48hcwvwp5zprin0qg5yq9h643mqvsn4aa1i39x5hlfpmmnjz";
   };
 
   nodeOptionalDepHashes = {
-    "darwin-arm64" = "0nvh96xxddqkpyshkg5l3spfa6vr7jz56c5n7ncngphxyh6f21bh";
-    "darwin-x64" = "13csg7701gqc6nhil7b644i62pl2kdz64vc0x9mk2g2bpnyyx0m1";
-    "linux-x64" = "1c9yqbcivy21s34a2b4aq1r85lbj2kx23qxyvqlfq68jrvyvgd16";
-    "linux-arm64" = "0mi7hcdcp79aqm08zipiq9567xap2ynbx7dmv6cw8zincsgdxfxj";
+    "darwin-arm64" = "0mz3xdyfhafl76kjc3qnq1fgrsajw3nynr922pi9vdlc6lhbxh9n";
+    "darwin-x64" = "1vy8sl402xgzbgx1lcv60sqw8701d8n8hbbs576d7b53pjxjj8bb";
+    "linux-x64" = "0260hw0h9ngqjqbvqf99w8w8yqxi52j0nng0wxvj6pjfqzi3n1qz";
+    "linux-arm64" = "1pci1a2gd50ablsank8pzs6ch8vnm9np7sbw63g2wc5n240mmqmh";
   };
 
   nativeBinaryUrl = "https://github.com/openai/codex/releases/download/rust-v${version}/codex-package-${platform}.tar.zst";
@@ -75,7 +75,7 @@ let
   npmTarball = if runtime == "node" then
     fetchurl {
       url = "https://registry.npmjs.org/@openai/codex/-/codex-${version}.tgz";
-      sha256 = "0wkiabxl8jp00dj0p7yzk2cb53j6dp1as7bkpjj5mdkv645zgvgq";
+      sha256 = "1331j8q1ydyb0l7992d0kbm2wqj5nyx7f7hwkz76pkc4hdffpjrv";
     }
   else null;
 
