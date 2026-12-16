@@ -12,6 +12,17 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 EXPRESSION = re.compile(r'\$\{\{\s*(.*?)\s*\}\}')
 
 
+def run_workflow_step(step, expressions, cwd, env):
+    def resolve(text):
+        return EXPRESSION.sub(lambda match: expressions[match.group(1)], str(text))
+
+    step_env = {key: resolve(value) for key, value in step.get('env', {}).items()}
+    result = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', resolve(step['run'])],
+                            cwd=cwd, env={**env, **step_env}, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise AssertionError(f'"{step["name"]}" exited with status {result.returncode}: {result.stderr.strip()}')
+
+
 class ReleaseWorkflowsTest(unittest.TestCase):
     def test_tags_use_the_commit_that_passed_the_build(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/create-version-tag.yml').read_text())
@@ -34,6 +45,74 @@ class ReleaseWorkflowsTest(unittest.TestCase):
                         if step.get('uses', '').startswith('actions/checkout@'))
         self.assertEqual(checkout.get('with', {}).get('ref'), '${{ github.sha }}',
                          'A chained build must not silently switch to a newer default-branch commit')
+
+
+class UpdateSummaryTest(unittest.TestCase):
+    pull_request_url = 'https://github.com/example/repo/pull/42'
+
+    def run_summary(self, target_version, merge_outcome='skipped'):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/update.yml').read_text())
+        steps = {step.get('name'): step for step in workflow['jobs']['check-update']['steps']}
+        with tempfile.TemporaryDirectory() as workdir:
+            runner = pathlib.Path(workdir)
+            (runner / 'package.nix').write_text('version = "0.176.0";\n')
+            gh = runner / 'gh'
+            gh.write_text('#!/bin/sh\nexit 1\n')
+            gh.chmod(0o755)
+            output = runner / 'check-output'
+            output.touch()
+            summary = runner / 'summary.md'
+            env = {'PATH': f'{runner}{os.pathsep}{os.environ["PATH"]}'}
+            run_workflow_step(steps['Check for new version'], {
+                'github.event.inputs.version': target_version,
+                'secrets.GITHUB_TOKEN': '',
+            }, runner, {**env, 'GITHUB_OUTPUT': str(output)})
+
+            outputs = dict(line.split('=', 1) for line in output.read_text().splitlines())
+            run_workflow_step(steps['Summary'], {
+                'steps.check.outputs.update_needed': outputs.get('update_needed', ''),
+                'steps.check.outputs.current_version': outputs.get('current_version', ''),
+                'steps.check.outputs.new_version': outputs.get('new_version', ''),
+                'steps.merge.outcome': merge_outcome,
+                'steps.create-pr.outputs.pull-request-url': '' if merge_outcome == 'skipped' else self.pull_request_url,
+            }, runner, {**env, 'GITHUB_STEP_SUMMARY': str(summary)})
+            return summary.read_text()
+
+    def test_failed_update_does_not_report_a_merge(self):
+        summary = self.run_summary('0.177.1', merge_outcome='skipped')
+
+        self.assertNotIn('merged', summary.lower())
+        self.assertIn('did not run', summary)
+        self.assertIn('0.177.1', summary)
+
+    def test_failed_or_cancelled_merge_links_to_the_pull_request_for_verification(self):
+        for outcome in ('failure', 'cancelled'):
+            with self.subTest(outcome=outcome):
+                summary = self.run_summary('0.177.1', merge_outcome=outcome)
+
+                self.assertNotIn('merged', summary.lower())
+                self.assertIn('could not confirm', summary)
+                self.assertIn(self.pull_request_url, summary)
+
+    def test_successful_merge_reports_the_pull_request_and_versions(self):
+        summary = self.run_summary('0.177.1', merge_outcome='success')
+
+        self.assertIn('Merged', summary)
+        self.assertIn(self.pull_request_url, summary)
+        self.assertIn('0.176.0', summary)
+        self.assertIn('0.177.1', summary)
+
+    def test_failed_release_lookup_does_not_claim_the_package_is_current(self):
+        summary = self.run_summary(target_version='')
+
+        self.assertNotIn('up to date', summary.lower())
+        self.assertIn('Check for new version', summary)
+
+    def test_no_update_needed_reports_the_current_version(self):
+        summary = self.run_summary('0.176.0')
+
+        self.assertIn('Already up to date', summary)
+        self.assertIn('0.176.0', summary)
 
 
 class CreateVersionTagStepsTest(unittest.TestCase):
@@ -96,9 +175,6 @@ class CreateVersionTagStepsTest(unittest.TestCase):
             'github.workflow_sha': self.release_2_2_0,
         }
 
-        def resolve(text):
-            return EXPRESSION.sub(lambda match: expressions[match.group(1)], str(text))
-
         runner = self.workdir / 'runner'
         runner_temp = self.workdir / 'runner-temp'
         summary = self.workdir / 'summary.md'
@@ -106,17 +182,11 @@ class CreateVersionTagStepsTest(unittest.TestCase):
         self.git(self.workdir, 'clone', '-q', str(self.origin), str(runner))
         self.git(runner, 'checkout', '-q', '--detach', commit)
         for name in step_names:
-            step = steps[name]
-            env = {
+            run_workflow_step(steps[name], expressions, runner, {
                 **self.env,
                 'RUNNER_TEMP': str(runner_temp),
                 'GITHUB_STEP_SUMMARY': str(summary),
-                **{key: resolve(value) for key, value in step.get('env', {}).items()},
-            }
-            result = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', resolve(step['run'])],
-                                    cwd=runner, env=env, capture_output=True, text=True)
-            if result.returncode != 0:
-                self.fail(f'"{name}" exited with status {result.returncode}: {result.stderr.strip()}')
+            })
         return summary.read_text()
 
     def test_rerun_of_build_without_helper_keeps_newer_release(self):
