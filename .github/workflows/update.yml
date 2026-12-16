@@ -34,6 +34,7 @@ jobs:
       run: |
         CURRENT_VERSION=$(grep 'version = ' package.nix | cut -d'"' -f2 | head -1)
         echo "Current version: $CURRENT_VERSION"
+        echo "current_version=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
 
         if [ -n "${{ github.event.inputs.version }}" ]; then
           LATEST_VERSION="${{ github.event.inputs.version }}"
@@ -50,11 +51,10 @@ jobs:
         echo "Latest version: $LATEST_VERSION"
 
         if [ "$CURRENT_VERSION" != "$LATEST_VERSION" ]; then
-          echo "new_version=$LATEST_VERSION" >> $GITHUB_OUTPUT
-          echo "current_version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
-          echo "update_needed=true" >> $GITHUB_OUTPUT
+          echo "new_version=$LATEST_VERSION" >> "$GITHUB_OUTPUT"
+          echo "update_needed=true" >> "$GITHUB_OUTPUT"
         else
-          echo "update_needed=false" >> $GITHUB_OUTPUT
+          echo "update_needed=false" >> "$GITHUB_OUTPUT"
         fi
 
     - name: Update version
@@ -96,6 +96,7 @@ jobs:
           automated
 
     - name: Merge pull request
+      id: merge
       if: steps.check.outputs.update_needed == 'true' && steps.create-pr.outputs.pull-request-number
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -115,18 +116,32 @@ jobs:
 
     - name: Summary
       if: always()
+      env:
+        UPDATE_NEEDED: ${{ steps.check.outputs.update_needed }}
+        CURRENT_VERSION: ${{ steps.check.outputs.current_version }}
+        TARGET_VERSION: ${{ steps.check.outputs.new_version }}
+        MERGE_OUTCOME: ${{ steps.merge.outcome }}
+        PULL_REQUEST_URL: ${{ steps.create-pr.outputs.pull-request-url }}
       run: |
-        echo "## Update Summary" >> $GITHUB_STEP_SUMMARY
-        echo "" >> $GITHUB_STEP_SUMMARY
-
-        if [ "${{ steps.check.outputs.update_needed }}" == "true" ]; then
-          echo "- **Current Version:** ${{ steps.check.outputs.current_version }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Latest Version:** ${{ steps.check.outputs.new_version }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "✅ Pull request created and merged for version update!" >> $GITHUB_STEP_SUMMARY
-        else
-          CURRENT_VERSION=$(grep 'version = ' package.nix | cut -d'"' -f2 | head -1)
-          echo "- **Current Version:** $CURRENT_VERSION" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "✅ Already up to date!" >> $GITHUB_STEP_SUMMARY
-        fi
+        {
+          echo "## Update Summary"
+          echo
+          if [ -n "$CURRENT_VERSION" ]; then
+            echo "- **Current Version:** $CURRENT_VERSION"
+          fi
+          if [ "$UPDATE_NEEDED" = true ]; then
+            echo "- **Target Version:** $TARGET_VERSION"
+            echo
+            case "$MERGE_OUTCOME" in
+              success) echo "✅ Merged [the update pull request]($PULL_REQUEST_URL)." ;;
+              failure|cancelled) echo "⚠️ The workflow could not confirm the merge. Check [the pull request]($PULL_REQUEST_URL) before retrying." ;;
+              *) echo "⚠️ **Merge pull request** did not run. Check **Update version** and **Create Pull Request**." ;;
+            esac
+          elif [ "$UPDATE_NEEDED" = false ]; then
+            echo
+            echo "✅ Already up to date!"
+          else
+            echo
+            echo "⚠️ Could not determine whether an update is available. Review **Check for new version**."
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"
