@@ -170,16 +170,19 @@ update_to_version() {
 
     cleanup_backup_files
 
+    # The lock is published with the version bump, so the builds must use it.
+    update_flake_lock
+
     log_info "Verifying builds..."
 
     log_info "  Building codex (native)..."
-    if ! nix build .#codex > /dev/null 2>&1; then
+    if ! nix build .#codex; then
         log_error "Native build verification failed"
         return 1
     fi
 
     log_info "  Building codex-node..."
-    if ! nix build .#codex-node > /dev/null 2>&1; then
+    if ! nix build .#codex-node; then
         log_error "Node build verification failed"
         return 1
     fi
@@ -294,7 +297,6 @@ main() {
 
     log_info "Successfully updated codex from $current_version to $latest_version"
 
-    update_flake_lock
     show_changes
 }
 
