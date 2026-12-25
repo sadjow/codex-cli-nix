@@ -168,6 +168,7 @@ Two package variants are available:
 
 The native `codex` package still installs on Intel Macs, but they are not officially supported:
 
+- They will be dropped by August 2027 at the latest, when [GitHub retires its Intel runners](https://github.com/actions/runner-images/issues/13045) and the check below can no longer run. That happens sooner if OpenAI stops publishing Intel builds. Version tags from before then stay available.
 - OpenAI [ends its own support for Codex on Intel Macs](https://help.openai.com/en/articles/20001756-end-of-intel-mac-support-for-chatgpt-and-codex) on January 15, 2027. If a release has no Intel file, the build stops with a message. Install an earlier version tag instead, with `github:sadjow/codex-cli-nix/v<version>`. Tags up to v0.144.1 and tags released after this section was added install on Intel Macs. The ones in between do not.
 - A daily check builds and starts `codex` on an Intel Mac. The badge above shows its latest result. Updates and version tags do not wait for it, and Cachix has no Intel builds.
 - Build tools come from Nixpkgs 26.05, the last release with Intel Mac packages. It gets no security fixes after December 31, 2026. Codex itself is OpenAI's own binary, and only the Bash that starts it comes from Nixpkgs.
