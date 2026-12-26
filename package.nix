@@ -38,6 +38,10 @@ let
   platform = platformMap.${stdenv.hostPlatform.system} or null;
   nodePlatform = nodePlatformMap.${stdenv.hostPlatform.system} or null;
 
+  # The updater sets a hash to null when a release has no file for Intel macOS.
+  publishedHash = hash: if hash != null then hash else
+    throw "Codex ${version} has no ${stdenv.hostPlatform.system} build. Install an earlier version tag instead: https://github.com/sadjow/codex-cli-nix#intel-macs";
+
   # Daemon bootstrap copies this complete package, including its manifest.
   nativeHashes = {
     "aarch64-apple-darwin" = "13fxk0jgpvli8a5aszzviv9nv0z4z0xljwxaal8la9qkqk93bbki";
@@ -58,7 +62,7 @@ let
   nativeBinary = if runtime == "native" && platform != null then
     fetchurl {
       url = nativeBinaryUrl;
-      sha256 = nativeHashes.${platform};
+      sha256 = publishedHash nativeHashes.${platform};
     }
   else null;
 
@@ -82,7 +86,7 @@ let
   nodeOptionalDep = if runtime == "node" && nodePlatform != null then
     fetchurl {
       url = "https://github.com/openai/codex/releases/download/rust-v${version}/codex-npm-${nodePlatform}-${version}.tgz";
-      sha256 = nodeOptionalDepHashes.${nodePlatform};
+      sha256 = publishedHash nodeOptionalDepHashes.${nodePlatform};
     }
   else null;
 

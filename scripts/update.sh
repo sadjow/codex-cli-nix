@@ -13,6 +13,8 @@ readonly GITHUB_RELEASE_BASE="https://github.com/${GITHUB_REPO}/releases/downloa
 
 readonly NATIVE_PLATFORMS=("aarch64-apple-darwin" "x86_64-apple-darwin" "x86_64-unknown-linux-musl" "aarch64-unknown-linux-musl")
 readonly NODE_PLATFORMS=("darwin-arm64" "darwin-x64" "linux-x64" "linux-arm64")
+# Intel macOS is best effort, so a release without its files is still packaged.
+readonly OPTIONAL_PLATFORMS=("x86_64-apple-darwin" "darwin-x64")
 
 log_info() { echo -e "${GREEN}[INFO]${NC} $1"; }
 log_warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
@@ -32,14 +34,39 @@ get_latest_version() {
     echo "$tag" | sed 's/^rust-v//'
 }
 
+is_optional_platform() {
+    local platform
+    for platform in "${OPTIONAL_PLATFORMS[@]}"; do
+        [ "$platform" = "$1" ] && return 0
+    done
+    return 1
+}
+
+# Only a 404 means that the file was not published. Any other failure can be
+# temporary and must stop the update instead of dropping the platform.
+is_unpublished() {
+    local status
+    status=$(curl -sIL --retry 3 --max-time 30 -o /dev/null -w '%{http_code}' "$1") || return 1
+    [ "$status" = 404 ]
+}
+
+# Prints the hash, or null for an optional platform that the release leaves out.
+fetch_platform_hash() {
+    local platform="$1"
+    local url="$2"
+
+    local hash
+    hash=$(nix-prefetch-url "$url" 2>/dev/null | tail -1) || true
+    if [ -z "$hash" ] && is_optional_platform "$platform" && is_unpublished "$url"; then
+        hash=null
+    fi
+    echo "$hash" | tr -d '\n'
+}
+
 fetch_native_hash() {
     local version="$1"
     local platform="$2"
-    local url="${GITHUB_RELEASE_BASE}/rust-v${version}/codex-package-${platform}.tar.zst"
-
-    local hash
-    hash=$(nix-prefetch-url "$url" 2>/dev/null | tail -1)
-    echo "$hash" | tr -d '\n'
+    fetch_platform_hash "$platform" "${GITHUB_RELEASE_BASE}/rust-v${version}/codex-package-${platform}.tar.zst"
 }
 
 fetch_npm_hash() {
@@ -54,11 +81,7 @@ fetch_npm_hash() {
 fetch_node_optional_dep_hash() {
     local version="$1"
     local platform="$2"
-    local url="${GITHUB_RELEASE_BASE}/rust-v${version}/codex-npm-${platform}-${version}.tgz"
-
-    local hash
-    hash=$(nix-prefetch-url "$url" 2>/dev/null | tail -1)
-    echo "$hash" | tr -d '\n'
+    fetch_platform_hash "$platform" "${GITHUB_RELEASE_BASE}/rust-v${version}/codex-npm-${platform}-${version}.tgz"
 }
 
 update_package_version() {
@@ -93,7 +116,7 @@ update_native_hash() {
     awk -v platform="$platform" -v hash="$hash" '
         /nativeHashes = \{/ { in_native_block=1 }
         in_native_block && $0 ~ "\"" platform "\"" {
-            sub(/= "[^"]*"/, "= \"" hash "\"")
+            sub(/= ("[^"]*"|null)/, "= " (hash == "null" ? hash : "\"" hash "\""))
         }
         in_native_block && /\};/ { in_native_block=0 }
         { print }
@@ -110,12 +133,18 @@ update_node_optional_dep_hash() {
     awk -v platform="$platform" -v hash="$hash" '
         /nodeOptionalDepHashes = \{/ { in_block=1 }
         in_block && $0 ~ "\"" platform "\"" {
-            sub(/= "[^"]*"/, "= \"" hash "\"")
+            sub(/= ("[^"]*"|null)/, "= " (hash == "null" ? hash : "\"" hash "\""))
         }
         in_block && /\};/ { in_block=0 }
         { print }
     ' package.nix > "$temp_file"
     mv "$temp_file" package.nix
+}
+
+warn_if_unpublished() {
+    if [ "$2" = null ]; then
+        log_warn "  This release has no $1 file; it will not install on that platform"
+    fi
 }
 
 cleanup_backup_files() {
@@ -139,6 +168,7 @@ update_to_version() {
             mv package.nix.bak package.nix
             exit 1
         fi
+        warn_if_unpublished "$platform" "$native_hash"
         log_info "  $platform: $native_hash"
         update_native_hash "$platform" "$native_hash"
     done
@@ -164,6 +194,7 @@ update_to_version() {
             mv package.nix.bak package.nix
             exit 1
         fi
+        warn_if_unpublished "$node_platform" "$node_dep_hash"
         log_info "  $node_platform: $node_dep_hash"
         update_node_optional_dep_hash "$node_platform" "$node_dep_hash"
     done
@@ -201,6 +232,7 @@ ensure_in_repository_root() {
 ensure_required_tools_installed() {
     command -v nix >/dev/null 2>&1 || { log_error "nix is required but not installed."; exit 1; }
     command -v nix-prefetch-url >/dev/null 2>&1 || { log_error "nix-prefetch-url is required but not installed."; exit 1; }
+    command -v curl >/dev/null 2>&1 || { log_error "curl is required but not installed."; exit 1; }
     command -v gh >/dev/null 2>&1 || { log_error "gh (GitHub CLI) is required but not installed."; exit 1; }
 }
 

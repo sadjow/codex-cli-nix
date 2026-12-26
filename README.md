@@ -154,12 +154,30 @@ Two package variants are available:
 - Pre-built Rust CLI and required companion executable from OpenAI's GitHub releases
 - Self-contained, no runtime dependencies
 - Fastest startup time
-- Supported platforms: `x86_64-linux`, `aarch64-linux`, `x86_64-darwin`, `aarch64-darwin`
+- Supported platforms: `x86_64-linux`, `aarch64-linux`, `aarch64-darwin`
+- Best effort: `x86_64-darwin` (see [Intel Macs](#intel-macs))
 
 **`codex-node` (alternative, Node.js runtime)**
 - Traditional npm package with bundled Node.js 22 LTS
 - Useful for debugging or if native binary has issues
-- Works on all platforms supported by Node.js
+- Works on the supported platforms above
+
+### Intel Macs
+
+[![Intel Mac](https://github.com/sadjow/codex-cli-nix/actions/workflows/intel-mac.yml/badge.svg)](https://github.com/sadjow/codex-cli-nix/actions/workflows/intel-mac.yml)
+
+The native `codex` package still installs on Intel Macs, but they are not officially supported:
+
+- They will be dropped by August 2027 at the latest, when [GitHub retires its Intel runners](https://github.com/actions/runner-images/issues/13045) and the check below can no longer run. That happens sooner if OpenAI stops publishing Intel builds. Version tags from before then stay available.
+- OpenAI [ends its own support for Codex on Intel Macs](https://help.openai.com/en/articles/20001756-end-of-intel-mac-support-for-chatgpt-and-codex) on January 15, 2027. If a release has no Intel file, the build stops with a message. Install an earlier version tag instead, with `github:sadjow/codex-cli-nix/v<version>`. Tags up to v0.144.1 and tags released after this section was added install on Intel Macs. The ones in between do not.
+- A daily check builds and starts `codex` on an Intel Mac. The badge above shows its latest result. Updates and version tags do not wait for it, and Cachix has no Intel builds.
+- Build tools come from Nixpkgs 26.05, the last release with Intel Mac packages. It gets no security fixes after December 31, 2026. Codex itself is OpenAI's own binary, and only the Bash that starts it comes from Nixpkgs.
+- `codex-node` is not provided, because it would run on a Node.js that no longer gets those fixes.
+- Nix 2.36 and later have no Intel Mac installer. Nix 2.35.6 still does:
+
+  ```bash
+  curl -L https://releases.nixos.org/nix/nix-2.35.6/install | sh
+  ```
 
 ### Features
 
@@ -168,7 +186,7 @@ Two package variants are available:
 - **Shell Completions**: Bash, Fish, and Zsh completions included with the default native package
 - **Version Pinning**: Ensures consistent behavior across different environments
 - **Auto-update Protection**: Prevents unexpected updates that might break your workflow
-- **Cross-platform Support**: Pre-built binaries for Linux and macOS (x86_64 and ARM64)
+- **Cross-platform Support**: Pre-built binaries for Linux (x86_64 and ARM64) and macOS (ARM64)
 
 ## Development
 
