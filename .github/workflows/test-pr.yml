@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'package.nix'
+      - 'release.json'
       - 'alpha.json'
       - 'flake.nix'
       - 'flake.lock'
@@ -40,6 +41,9 @@ jobs:
 
       - name: Run regression tests
         run: nix develop -c python3 -m unittest discover -s tests
+
+      - name: Check the flake
+        run: nix flake check --print-build-logs
 
       - name: Build package
         run: |

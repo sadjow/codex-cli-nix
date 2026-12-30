@@ -24,7 +24,7 @@ log_warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
 log_error() { echo -e "${RED}[ERROR]${NC} $1"; }
 
 get_current_version() {
-    sed -n 's/.*version = "\([^"]*\)".*/\1/p' package.nix | head -1 || echo "unknown"
+    jq -r .version release.json
 }
 
 get_latest_version() {
@@ -101,71 +101,34 @@ fetch_node_optional_dep_hash() {
     fetch_platform_hash "$platform" "${GITHUB_RELEASE_BASE}/rust-v${version}/codex-npm-${platform}-${version}.tgz"
 }
 
-update_package_version() {
-    local version="$1"
-    sed -i.bak "s/version = \".*\"/version = \"$version\"/" package.nix
-}
-
-update_npm_hash() {
-    local hash="$1"
-    local temp_file
-    temp_file=$(mktemp)
-    awk -v hash="$hash" '
-        /npmTarball = / { in_tarball_block=1 }
-        in_tarball_block && /fetchurl/ { in_fetchurl_block=1 }
-        in_fetchurl_block && /sha256 = / {
-            sub(/sha256 = "[^"]*"/, "sha256 = \"" hash "\"")
-            in_tarball_block=0
-            in_fetchurl_block=0
-        }
-        in_tarball_block && /^[[:space:]]*else/ { in_tarball_block=0 }
-        { print }
-    ' package.nix > "$temp_file"
-    mv "$temp_file" package.nix
-}
-
-update_native_hash() {
-    local platform="$1"
-    local hash="$2"
-    local temp_file
-    temp_file=$(mktemp)
-
-    awk -v platform="$platform" -v hash="$hash" '
-        /nativeHashes = \{/ { in_native_block=1 }
-        in_native_block && $0 ~ "\"" platform "\"" {
-            sub(/= ("[^"]*"|null)/, "= " (hash == "null" ? hash : "\"" hash "\""))
-        }
-        in_native_block && /\};/ { in_native_block=0 }
-        { print }
-    ' package.nix > "$temp_file"
-    mv "$temp_file" package.nix
-}
-
-update_node_optional_dep_hash() {
-    local platform="$1"
-    local hash="$2"
-    local temp_file
-    temp_file=$(mktemp)
-
-    awk -v platform="$platform" -v hash="$hash" '
-        /nodeOptionalDepHashes = \{/ { in_block=1 }
-        in_block && $0 ~ "\"" platform "\"" {
-            sub(/= ("[^"]*"|null)/, "= " (hash == "null" ? hash : "\"" hash "\""))
-        }
-        in_block && /\};/ { in_block=0 }
-        { print }
-    ' package.nix > "$temp_file"
-    mv "$temp_file" package.nix
-}
-
 warn_if_unpublished() {
     if [ "$2" = null ]; then
         log_warn "  This release has no $1 file; it will not install on that platform"
     fi
 }
 
-cleanup_backup_files() {
-    rm -f package.nix.bak
+# Prints a JSON object with the hash that the given function reports for each
+# platform. Progress goes to stderr because callers capture stdout.
+fetch_platform_hashes() {
+    local fetch_hash="$1"
+    local version="$2"
+    shift 2
+
+    local hashes='{}'
+    local platform hash
+    for platform in "$@"; do
+        log_info "  Fetching hash for $platform..." >&2
+        hash=$("$fetch_hash" "$version" "$platform")
+        if [ -z "$hash" ]; then
+            log_error "Failed to fetch the hash for $platform" >&2
+            return 1
+        fi
+        warn_if_unpublished "$platform" "$hash" >&2
+        log_info "  $platform: $hash" >&2
+        hashes=$(jq --arg platform "$platform" --arg hash "$hash" \
+            '.[$platform] = (if $hash == "null" then null else $hash end)' <<< "$hashes")
+    done
+    echo "$hashes"
 }
 
 update_to_version() {
@@ -173,50 +136,24 @@ update_to_version() {
 
     log_info "Updating to version $new_version..."
 
-    update_package_version "$new_version"
-
+    local native_hashes npm_hash node_hashes
     log_info "Fetching native package hashes..."
-    for platform in "${NATIVE_PLATFORMS[@]}"; do
-        log_info "  Fetching hash for $platform..."
-        local native_hash
-        native_hash=$(fetch_native_hash "$new_version" "$platform")
-        if [ -z "$native_hash" ]; then
-            log_error "Failed to fetch native hash for $platform"
-            mv package.nix.bak package.nix
-            exit 1
-        fi
-        warn_if_unpublished "$platform" "$native_hash"
-        log_info "  $platform: $native_hash"
-        update_native_hash "$platform" "$native_hash"
-    done
+    native_hashes=$(fetch_platform_hashes fetch_native_hash "$new_version" "${NATIVE_PLATFORMS[@]}")
 
     log_info "Fetching npm tarball hash..."
-    local npm_hash
     npm_hash=$(fetch_npm_hash "$new_version")
     if [ -z "$npm_hash" ]; then
         log_error "Failed to fetch npm tarball hash"
-        mv package.nix.bak package.nix
         exit 1
     fi
     log_info "NPM tarball hash: $npm_hash"
-    update_npm_hash "$npm_hash"
 
     log_info "Fetching node platform-specific dependency hashes..."
-    for node_platform in "${NODE_PLATFORMS[@]}"; do
-        log_info "  Fetching hash for $node_platform..."
-        local node_dep_hash
-        node_dep_hash=$(fetch_node_optional_dep_hash "$new_version" "$node_platform")
-        if [ -z "$node_dep_hash" ]; then
-            log_error "Failed to fetch node optional dep hash for $node_platform"
-            mv package.nix.bak package.nix
-            exit 1
-        fi
-        warn_if_unpublished "$node_platform" "$node_dep_hash"
-        log_info "  $node_platform: $node_dep_hash"
-        update_node_optional_dep_hash "$node_platform" "$node_dep_hash"
-    done
+    node_hashes=$(fetch_platform_hashes fetch_node_optional_dep_hash "$new_version" "${NODE_PLATFORMS[@]}")
 
-    cleanup_backup_files
+    jq -n --arg version "$new_version" --argjson nativeHashes "$native_hashes" \
+        --arg npmHash "$npm_hash" --argjson nodeHashes "$node_hashes" \
+        '{version: $version, nativeHashes: $nativeHashes, npmHash: $npmHash, nodeHashes: $nodeHashes}' > release.json
 
     # The lock is published with the version bump, so the builds must use it.
     update_flake_lock
@@ -246,24 +183,11 @@ update_alpha_to_version() {
 
     log_info "Updating the alpha to version $new_version..."
 
-    local hashes='{}'
-    local platform native_hash
-    for platform in "${NATIVE_PLATFORMS[@]}"; do
-        log_info "  Fetching hash for $platform..."
-        native_hash=$(fetch_native_hash "$new_version" "$platform")
-        if [ -z "$native_hash" ]; then
-            log_error "Failed to fetch native hash for $platform"
-            exit 1
-        fi
-        warn_if_unpublished "$platform" "$native_hash"
-        log_info "  $platform: $native_hash"
-        hashes=$(jq --arg platform "$platform" --arg hash "$native_hash" \
-            '.[$platform] = (if $hash == "null" then null else $hash end)' <<< "$hashes")
-    done
+    local native_hashes previous_release
+    native_hashes=$(fetch_platform_hashes fetch_native_hash "$new_version" "${NATIVE_PLATFORMS[@]}")
 
-    local previous_release
     previous_release=$(cat alpha.json)
-    jq -n --arg version "$new_version" --argjson nativeHashes "$hashes" \
+    jq -n --arg version "$new_version" --argjson nativeHashes "$native_hashes" \
         '{version: $version, nativeHashes: $nativeHashes}' > alpha.json
 
     log_info "Building codex-alpha..."
@@ -285,6 +209,7 @@ ensure_required_tools_installed() {
     command -v nix >/dev/null 2>&1 || { log_error "nix is required but not installed."; exit 1; }
     command -v nix-prefetch-url >/dev/null 2>&1 || { log_error "nix-prefetch-url is required but not installed."; exit 1; }
     command -v curl >/dev/null 2>&1 || { log_error "curl is required but not installed."; exit 1; }
+    command -v jq >/dev/null 2>&1 || { log_error "jq is required but not installed."; exit 1; }
     command -v gh >/dev/null 2>&1 || { log_error "gh (GitHub CLI) is required but not installed."; exit 1; }
 }
 
@@ -348,7 +273,7 @@ update_flake_lock() {
 show_changes() {
     echo ""
     log_info "Changes made:"
-    git diff --stat package.nix alpha.json flake.lock 2>/dev/null || true
+    git diff --stat release.json alpha.json flake.lock 2>/dev/null || true
 }
 
 main() {
@@ -366,7 +291,6 @@ main() {
 
     local current_version latest_version
     if [ "$alpha" = true ]; then
-        command -v jq >/dev/null 2>&1 || { log_error "jq is required but not installed."; exit 1; }
         current_version=$(get_current_alpha_version)
         latest_version=${target_version:-$(get_latest_alpha_version)}
     else

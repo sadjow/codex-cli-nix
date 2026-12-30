@@ -1,7 +1,6 @@
 import json
 import os
 import pathlib
-import re
 import shutil
 import subprocess
 import tempfile
@@ -50,7 +49,7 @@ class UpdateScriptTest(unittest.TestCase):
         self.call_log = pathlib.Path(workdir.name) / 'calls.log'
         (self.repository / 'scripts').mkdir(parents=True)
         self.commands.mkdir()
-        for path in ('package.nix', 'flake.nix', 'alpha.json', 'scripts/update.sh'):
+        for path in ('package.nix', 'release.json', 'flake.nix', 'alpha.json', 'scripts/update.sh'):
             shutil.copy(ROOT / path, self.repository / path)
         for command in ('nix', 'nix-prefetch-url', 'gh', 'curl'):
             stub = self.commands / command
@@ -89,8 +88,8 @@ class UpdateScriptTest(unittest.TestCase):
                       'The update run must show why the build failed')
 
     def packaged_hash(self, platform):
-        package = (self.repository / 'package.nix').read_text()
-        return re.search(rf'"{platform}" = ("[0-9a-z]{{52}}"|null);', package).group(1).strip('"')
+        release = json.loads((self.repository / 'release.json').read_text())
+        return {**release['nativeHashes'], **release['nodeHashes']}[platform]
 
     def test_release_without_intel_mac_files_still_updates(self):
         for file, platform in (('codex-package-x86_64-apple-darwin', 'x86_64-apple-darwin'),
@@ -99,17 +98,17 @@ class UpdateScriptTest(unittest.TestCase):
                 result, _ = self.run_update(FAILING_FILE=file, FAILING_FILE_STATUS='404')
 
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(self.packaged_hash(platform), 'null')
+                self.assertIsNone(self.packaged_hash(platform))
                 self.assertEqual(self.packaged_hash('x86_64-unknown-linux-musl'), '0' * 52)
-                self.assertIn(f'no {platform} file', result.stdout)
+                self.assertIn(f'no {platform} file', result.stdout + result.stderr)
 
                 # The next release has the file again.
-                package = (self.repository / 'package.nix').read_text()
-                (self.repository / 'package.nix').write_text(package.replace('"9.9.9"', '"9.9.8"'))
+                release = (self.repository / 'release.json').read_text()
+                (self.repository / 'release.json').write_text(release.replace('"9.9.9"', '"9.9.8"'))
                 result, _ = self.run_update()
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(self.packaged_hash(platform), '0' * 52)
-                shutil.copy(ROOT / 'package.nix', self.repository / 'package.nix')
+                shutil.copy(ROOT / 'release.json', self.repository / 'release.json')
 
     def test_unreachable_intel_mac_file_stops_the_update(self):
         for status in ('000', '403', '429', '503', '200'):
@@ -118,7 +117,7 @@ class UpdateScriptTest(unittest.TestCase):
 
                 self.assertNotEqual(result.returncode, 0,
                                     'A temporary failure must not drop Intel Macs from a release')
-                self.assertEqual((self.repository / 'package.nix').read_text(), (ROOT / 'package.nix').read_text())
+                self.assert_unchanged('release.json')
 
     def test_missing_file_for_any_other_platform_stops_the_update(self):
         for file in ('x86_64-unknown-linux-musl', 'aarch64-apple-darwin', 'codex-npm-linux-x64'):
@@ -126,7 +125,7 @@ class UpdateScriptTest(unittest.TestCase):
                 result, _ = self.run_update(FAILING_FILE=file, FAILING_FILE_STATUS='404')
 
                 self.assertNotEqual(result.returncode, 0)
-                self.assertEqual((self.repository / 'package.nix').read_text(), (ROOT / 'package.nix').read_text())
+                self.assert_unchanged('release.json')
 
     def packaged_alpha(self):
         return json.loads((self.repository / 'alpha.json').read_text())
@@ -143,7 +142,7 @@ class UpdateScriptTest(unittest.TestCase):
         alpha = self.packaged_alpha()
         self.assertEqual(alpha['version'], '9.10.0-alpha.3')
         self.assertEqual(set(alpha['nativeHashes'].values()), {'0' * 52})
-        self.assert_unchanged('package.nix')
+        self.assert_unchanged('release.json')
         self.assertIn('nix build .#codex-alpha', calls)
         self.assertNotIn('nix flake update', calls, 'An alpha must not change the lock of the stable packages')
 
@@ -175,7 +174,7 @@ class UpdateScriptTest(unittest.TestCase):
                 result, _ = self.run_update(*args, **env)
 
                 self.assertNotEqual(result.returncode, 0)
-                self.assert_unchanged('alpha.json', 'package.nix')
+                self.assert_unchanged('alpha.json', 'release.json')
 
 
 if __name__ == '__main__':
