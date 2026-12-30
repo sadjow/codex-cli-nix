@@ -1,3 +1,4 @@
+import json
 import os
 import pathlib
 import re
@@ -23,6 +24,12 @@ case "$command" in
     fi
     echo "0000000000000000000000000000000000000000000000000000"
     ;;
+  curl*dist-tags*)
+    if [ -n "${DIST_TAGS_ERROR:-}" ]; then
+      exit 22
+    fi
+    echo "$DIST_TAGS"
+    ;;
   curl*) printf '%s' "${FAILING_FILE_STATUS:-200}" ;;
   "nix build"*)
     if [ -n "${BUILD_ERROR:-}" ]; then
@@ -43,16 +50,16 @@ class UpdateScriptTest(unittest.TestCase):
         self.call_log = pathlib.Path(workdir.name) / 'calls.log'
         (self.repository / 'scripts').mkdir(parents=True)
         self.commands.mkdir()
-        for path in ('package.nix', 'flake.nix', 'scripts/update.sh'):
+        for path in ('package.nix', 'flake.nix', 'alpha.json', 'scripts/update.sh'):
             shutil.copy(ROOT / path, self.repository / path)
         for command in ('nix', 'nix-prefetch-url', 'gh', 'curl'):
             stub = self.commands / command
             stub.write_text(COMMAND_STUB)
             stub.chmod(0o755)
 
-    def run_update(self, **env):
+    def run_update(self, *args, **env):
         result = subprocess.run(
-            ['bash', 'scripts/update.sh', '--version', '9.9.9'],
+            ['bash', 'scripts/update.sh', *(args or ('--version', '9.9.9'))],
             cwd=self.repository,
             env={
                 **os.environ,
@@ -120,6 +127,55 @@ class UpdateScriptTest(unittest.TestCase):
 
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual((self.repository / 'package.nix').read_text(), (ROOT / 'package.nix').read_text())
+
+    def packaged_alpha(self):
+        return json.loads((self.repository / 'alpha.json').read_text())
+
+    def assert_unchanged(self, *paths):
+        for path in paths:
+            self.assertEqual((self.repository / path).read_text(), (ROOT / path).read_text(), path)
+
+    def test_alpha_update_leaves_the_stable_packages_alone(self):
+        dist_tags = json.dumps({'latest': '9.9.9', 'alpha': '9.10.0-alpha.3', 'alpha-linux-x64': '9.10.0-alpha.3-linux-x64'})
+        result, calls = self.run_update('--alpha', DIST_TAGS=dist_tags)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        alpha = self.packaged_alpha()
+        self.assertEqual(alpha['version'], '9.10.0-alpha.3')
+        self.assertEqual(set(alpha['nativeHashes'].values()), {'0' * 52})
+        self.assert_unchanged('package.nix')
+        self.assertIn('nix build .#codex-alpha', calls)
+        self.assertNotIn('nix flake update', calls, 'An alpha must not change the lock of the stable packages')
+
+        _, calls = self.run_update('--alpha', DIST_TAGS=dist_tags)
+        self.assertEqual(calls.count('nix build .#codex-alpha'), 1, 'A packaged alpha must not be built again')
+
+    def test_stable_update_leaves_the_alpha_alone(self):
+        result, _ = self.run_update()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_unchanged('alpha.json')
+
+    def test_alpha_without_intel_mac_file_still_updates(self):
+        result, _ = self.run_update('--alpha', '--version', '9.10.0-alpha.3',
+                                    FAILING_FILE='x86_64-apple-darwin', FAILING_FILE_STATUS='404')
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIsNone(self.packaged_alpha()['nativeHashes']['x86_64-apple-darwin'])
+
+    def test_failed_alpha_update_keeps_the_packaged_alpha(self):
+        alpha = ('--alpha', '--version', '9.10.0-alpha.3')
+        for args, env in (
+                (alpha, {'BUILD_ERROR': BUILD_ERROR}),
+                (alpha, {'FAILING_FILE': 'x86_64-unknown-linux-musl', 'FAILING_FILE_STATUS': '404'}),
+                (('--alpha',), {'DIST_TAGS_ERROR': '1'}),
+                (('--alpha',), {'DIST_TAGS': '{"latest": "9.9.9"}'}),
+                (('--alpha',), {'DIST_TAGS': '{"alpha": "9.9.9"}'})):
+            with self.subTest(args=args, env=env):
+                result, _ = self.run_update(*args, **env)
+
+                self.assertNotEqual(result.returncode, 0)
+                self.assert_unchanged('alpha.json', 'package.nix')
 
 
 if __name__ == '__main__':

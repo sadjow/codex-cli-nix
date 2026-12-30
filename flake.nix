@@ -17,6 +17,12 @@
       overlay = final: prev: {
         codex = final.callPackage ./package.nix { runtime = "native"; };
         codex-node = final.callPackage ./package.nix { runtime = "node"; };
+        # Both packages install lib/codex, so the stable one takes precedence in a shared profile.
+        codex-alpha = lib.lowPrio (final.callPackage ./package.nix {
+          runtime = "native";
+          nativeBinName = "codex-alpha";
+          testRelease = lib.importJSON ./alpha.json;
+        });
       };
     in
     flake-utils.lib.eachSystem systems (system:
@@ -36,6 +42,7 @@
         packages = {
           default = pkgs.codex;
           codex = pkgs.codex;
+          codex-alpha = pkgs.codex-alpha;
         } // lib.optionalAttrs (system != intelMac) {
           # Nixpkgs 26.05 will not patch the Node.js this variant runs on.
           codex-node = pkgs.codex-node;
@@ -49,6 +56,10 @@
           codex = {
             type = "app";
             program = "${pkgs.codex}/bin/codex";
+          };
+          codex-alpha = {
+            type = "app";
+            program = "${pkgs.codex-alpha}/bin/codex-alpha";
           };
         } // lib.optionalAttrs (system != intelMac) {
           codex-node = {

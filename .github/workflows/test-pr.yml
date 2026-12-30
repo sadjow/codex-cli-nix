@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'package.nix'
+      - 'alpha.json'
       - 'flake.nix'
       - 'flake.lock'
       - '.github/workflows/**'
@@ -67,3 +68,15 @@ jobs:
 
       - name: Test terminal daemon bootstrap
         run: python3 scripts/test-terminal.py ./result/bin/codex
+
+      - name: Test the alpha package
+        run: |
+          nix build .#codex-alpha --out-link result-alpha --print-build-logs
+          test "$(./result-alpha/bin/codex-alpha --version)" = "codex-cli $(jq -r .version alpha.json)"
+          python3 scripts/test-terminal.py ./result-alpha/bin/codex-alpha
+
+      - name: Install the alpha beside the stable package
+        run: |
+          nix profile add --profile "$RUNNER_TEMP/profile" .#codex-alpha .#codex
+          "$RUNNER_TEMP/profile/bin/codex" --version | grep -F "$(./result/bin/codex --version)"
+          "$RUNNER_TEMP/profile/bin/codex-alpha" --version | grep -F "$(jq -r .version alpha.json)"

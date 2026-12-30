@@ -9,6 +9,9 @@ readonly NC='\033[0m'
 readonly GITHUB_REPO="openai/codex"
 readonly NPM_REGISTRY_URL="https://registry.npmjs.org"
 readonly NPM_PACKAGE_NAME="@openai/codex"
+# The alpha that `npm install @openai/codex@alpha` would install.
+readonly NPM_DIST_TAGS_URL="${NPM_REGISTRY_URL}/-/package/${NPM_PACKAGE_NAME}/dist-tags"
+readonly ALPHA_VERSION_PATTERN='^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+(\.[0-9]+)*$'
 readonly GITHUB_RELEASE_BASE="https://github.com/${GITHUB_REPO}/releases/download"
 
 readonly NATIVE_PLATFORMS=("aarch64-apple-darwin" "x86_64-apple-darwin" "x86_64-unknown-linux-musl" "aarch64-unknown-linux-musl")
@@ -32,6 +35,20 @@ get_latest_version() {
         exit 1
     fi
     echo "$tag" | sed 's/^rust-v//'
+}
+
+get_current_alpha_version() {
+    jq -r .version alpha.json
+}
+
+get_latest_alpha_version() {
+    local version
+    version=$(curl -fsSL --retry 3 --max-time 30 "$NPM_DIST_TAGS_URL" | jq -r '.alpha // empty') || true
+    if [[ ! $version =~ $ALPHA_VERSION_PATTERN ]]; then
+        log_error "Failed to fetch latest alpha version from npm: '$version'" >&2
+        exit 1
+    fi
+    echo "$version"
 }
 
 is_optional_platform() {
@@ -222,6 +239,41 @@ update_to_version() {
     return 0
 }
 
+# The alpha shares flake.lock with the stable packages, so it must build with the
+# lock they use instead of refreshing it.
+update_alpha_to_version() {
+    local new_version="$1"
+
+    log_info "Updating the alpha to version $new_version..."
+
+    local hashes='{}'
+    local platform native_hash
+    for platform in "${NATIVE_PLATFORMS[@]}"; do
+        log_info "  Fetching hash for $platform..."
+        native_hash=$(fetch_native_hash "$new_version" "$platform")
+        if [ -z "$native_hash" ]; then
+            log_error "Failed to fetch native hash for $platform"
+            exit 1
+        fi
+        warn_if_unpublished "$platform" "$native_hash"
+        log_info "  $platform: $native_hash"
+        hashes=$(jq --arg platform "$platform" --arg hash "$native_hash" \
+            '.[$platform] = (if $hash == "null" then null else $hash end)' <<< "$hashes")
+    done
+
+    local previous_release
+    previous_release=$(cat alpha.json)
+    jq -n --arg version "$new_version" --argjson nativeHashes "$hashes" \
+        '{version: $version, nativeHashes: $nativeHashes}' > alpha.json
+
+    log_info "Building codex-alpha..."
+    if ! nix build .#codex-alpha; then
+        log_error "Alpha build verification failed"
+        printf '%s\n' "$previous_release" > alpha.json
+        exit 1
+    fi
+}
+
 ensure_in_repository_root() {
     if [ ! -f "flake.nix" ] || [ ! -f "package.nix" ]; then
         log_error "flake.nix or package.nix not found. Please run this script from the repository root."
@@ -241,6 +293,7 @@ print_usage() {
     echo ""
     echo "Options:"
     echo "  --version VERSION  Update to specific version"
+    echo "  --alpha           Update the codex-alpha package instead of the stable ones"
     echo "  --check           Only check for updates, don't apply"
     echo "  --help            Show this help message"
     echo ""
@@ -248,11 +301,13 @@ print_usage() {
     echo "  $0                    # Update to latest version"
     echo "  $0 --check            # Check if update is available"
     echo "  $0 --version 0.92.0   # Update to specific version"
+    echo "  $0 --alpha            # Update codex-alpha to the latest alpha"
 }
 
 parse_arguments() {
     local target_version=""
     local check_only=false
+    local alpha=false
 
     while [[ $# -gt 0 ]]; do
         case $1 in
@@ -262,6 +317,10 @@ parse_arguments() {
                 ;;
             --check)
                 check_only=true
+                shift
+                ;;
+            --alpha)
+                alpha=true
                 shift
                 ;;
             --help)
@@ -276,7 +335,7 @@ parse_arguments() {
         esac
     done
 
-    echo "$target_version|$check_only"
+    echo "$target_version|$check_only|$alpha"
 }
 
 update_flake_lock() {
@@ -289,7 +348,7 @@ update_flake_lock() {
 show_changes() {
     echo ""
     log_info "Changes made:"
-    git diff --stat package.nix flake.lock 2>/dev/null || true
+    git diff --stat package.nix alpha.json flake.lock 2>/dev/null || true
 }
 
 main() {
@@ -302,14 +361,20 @@ main() {
     target_version=$(echo "$args" | cut -d'|' -f1)
     local check_only
     check_only=$(echo "$args" | cut -d'|' -f2)
+    local alpha
+    alpha=$(echo "$args" | cut -d'|' -f3)
 
-    local current_version
-    current_version=$(get_current_version)
-    local latest_version
-    latest_version=$(get_latest_version)
-
-    if [ -n "$target_version" ]; then
-        latest_version="$target_version"
+    local current_version latest_version
+    if [ "$alpha" = true ]; then
+        command -v jq >/dev/null 2>&1 || { log_error "jq is required but not installed."; exit 1; }
+        current_version=$(get_current_alpha_version)
+        latest_version=${target_version:-$(get_latest_alpha_version)}
+    else
+        current_version=$(get_current_version)
+        latest_version=$(get_latest_version)
+        if [ -n "$target_version" ]; then
+            latest_version="$target_version"
+        fi
     fi
 
     log_info "Current version: $current_version"
@@ -325,9 +390,13 @@ main() {
         exit 1
     fi
 
-    update_to_version "$latest_version"
-
-    log_info "Successfully updated codex from $current_version to $latest_version"
+    if [ "$alpha" = true ]; then
+        update_alpha_to_version "$latest_version"
+        log_info "Successfully updated codex-alpha from $current_version to $latest_version"
+    else
+        update_to_version "$latest_version"
+        log_info "Successfully updated codex from $current_version to $latest_version"
+    fi
 
     show_changes
 }
