@@ -1,0 +1,9 @@
+{
+  "version": "0.181.0-alpha.34",
+  "nativeHashes": {
+    "aarch64-apple-darwin": "067jyx48jjc0h1v6klh9k2bl7jhq8z82yihd2r98lb2vvw65dx8n",
+    "x86_64-apple-darwin": "14hzlljhxyr2w07z2h5291c6xd097na5v4wsmprjfam57270vsq5",
+    "x86_64-unknown-linux-musl": "13vq31i3vxlrly447f3rwzddz1amv8xz1xazw8gc2p79q9q6qdzi",
+    "aarch64-unknown-linux-musl": "06w9gcwwgfqscw43bmzj5k52c0x7pyj47na5ixv65m7dgv3ana0l"
+  }
+}

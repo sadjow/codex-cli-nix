@@ -18,6 +18,9 @@ workflows:
         - 'cachix/install-nix-action@v32.1.1'
     '.github/workflows/test-tagging.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/update-alpha.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'cachix/install-nix-action@v32.1.1'
     '.github/workflows/update.yml':
         - 'actions/checkout@v7.0.1'
         - 'cachix/install-nix-action@v32.1.1'

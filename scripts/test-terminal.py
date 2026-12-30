@@ -13,6 +13,9 @@ import tempfile
 import termios
 import time
 
+WATCH_SECONDS = 20
+START_TIMEOUT_SECONDS = 120
+
 binary = str(Path(sys.argv[1]).resolve())
 # macOS's default temporary path exceeds the Unix socket path limit.
 with tempfile.TemporaryDirectory(prefix='codex-', dir='/tmp') as temporary:
@@ -22,10 +25,13 @@ with tempfile.TemporaryDirectory(prefix='codex-', dir='/tmp') as temporary:
     (home / 'config.toml').write_text(
         '[projects.' + json.dumps(temporary) + ']\ntrust_level = "trusted"\n')
 
-    def daemon(*args):
-        result = subprocess.run([binary, 'app-server', 'daemon', *args],
+    def run_daemon_command(*args):
+        return subprocess.run([binary, 'app-server', 'daemon', *args],
                               env=env, cwd=home, capture_output=True, text=True,
                               timeout=90)
+
+    def daemon(*args):
+        result = run_daemon_command(*args)
         assert result.returncode == 0, result.stderr
         return result
 
@@ -36,8 +42,12 @@ with tempfile.TemporaryDirectory(prefix='codex-', dir='/tmp') as temporary:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
     output = b''
     try:
-        deadline = time.monotonic() + 20
-        while time.monotonic() < deadline:
+        start = time.monotonic()
+        # Watch the terminal for a while even if the daemon is already up, and
+        # give it longer to start on a slow machine such as an Intel Mac runner.
+        while ((elapsed := time.monotonic() - start) < WATCH_SECONDS
+               or run_daemon_command('version').returncode != 0):
+            assert elapsed < START_TIMEOUT_SECONDS, output
             if select.select([fd], [], [], 1)[0]:
                 try:
                     chunk = os.read(fd, 65536)

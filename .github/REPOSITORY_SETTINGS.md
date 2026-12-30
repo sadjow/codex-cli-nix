@@ -17,6 +17,8 @@ These settings allow the `update.yml` workflow to:
 - Create pull requests for version updates
 - Update the flake.lock file
 
+The `update-alpha.yml` workflow commits `alpha.json` directly to `main`, so `main` must accept pushes from GitHub Actions.
+
 ### Auto-merge
 
 Enable **Allow auto-merge** under Settings → General → Pull Requests.

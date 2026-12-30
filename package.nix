@@ -16,10 +16,25 @@
 , runtime ? "native"
 , nativeBinName ? "codex"
 , nodeBinName ? "codex-node"
+  # Packages this { version, nativeHashes } instead of the stable release.
+, testRelease ? null
 }:
 
 let
-  version = "0.180.0";
+  stableRelease = {
+    version = "0.180.0";
+
+    # Daemon bootstrap copies this complete package, including its manifest.
+    nativeHashes = {
+      "aarch64-apple-darwin" = "13fxk0jgpvli8a5aszzviv9nv0z4z0xljwxaal8la9qkqk93bbki";
+      "x86_64-apple-darwin" = "04cqr6b00cz6491cjidpf98arrky41p4m5hm4g2iim07f4ni7za5";
+      "x86_64-unknown-linux-musl" = "189806gz1qqqxphz3b4x71hia17vzpihd6azf34pgx9n1ay7mjfw";
+      "aarch64-unknown-linux-musl" = "06pwv6hy6pbyhpn4yjmj1s1sxn6i4bh9bh0knzyqqvmrnmvknfaq";
+    };
+  };
+
+  release = if testRelease != null then testRelease else stableRelease;
+  inherit (release) version nativeHashes;
 
   platformMap = {
     "aarch64-darwin" = "aarch64-apple-darwin";
@@ -41,14 +56,6 @@ let
   # The updater sets a hash to null when a release has no file for Intel macOS.
   publishedHash = hash: if hash != null then hash else
     throw "Codex ${version} has no ${stdenv.hostPlatform.system} build. Install an earlier version tag instead: https://github.com/sadjow/codex-cli-nix#intel-macs";
-
-  # Daemon bootstrap copies this complete package, including its manifest.
-  nativeHashes = {
-    "aarch64-apple-darwin" = "13fxk0jgpvli8a5aszzviv9nv0z4z0xljwxaal8la9qkqk93bbki";
-    "x86_64-apple-darwin" = "04cqr6b00cz6491cjidpf98arrky41p4m5hm4g2iim07f4ni7za5";
-    "x86_64-unknown-linux-musl" = "189806gz1qqqxphz3b4x71hia17vzpihd6azf34pgx9n1ay7mjfw";
-    "aarch64-unknown-linux-musl" = "06pwv6hy6pbyhpn4yjmj1s1sxn6i4bh9bh0knzyqqvmrnmvknfaq";
-  };
 
   nodeOptionalDepHashes = {
     "darwin-arm64" = "150fbhy6pgd3xx00hzrpi54h7jfkwm2pgnarwmdzjphd6ahyvb6i";
@@ -114,6 +121,8 @@ let
 in
 assert runtime == "native" -> platform != null ||
   throw "Native runtime not supported on ${stdenv.hostPlatform.system}. Supported: aarch64-darwin, x86_64-darwin, x86_64-linux, aarch64-linux";
+assert testRelease != null -> runtime == "native" ||
+  throw "Test releases are only packaged with the native runtime";
 
 stdenv.mkDerivation rec {
   pname = if runtime == "native" then "codex" else "codex-${runtime}";

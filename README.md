@@ -162,6 +162,27 @@ Two package variants are available:
 - Useful for debugging or if native binary has issues
 - Works on the supported platforms above
 
+An optional third package follows OpenAI's test builds. See [Alpha builds](#alpha-builds).
+
+### Alpha builds
+
+`codex-alpha` packages the newest [Codex alpha](https://github.com/openai/codex/releases), the version that `npm install @openai/codex@alpha` would install. OpenAI publishes alphas for testing, so expect bugs.
+
+```bash
+# Try it without installing
+nix run github:sadjow/codex-cli-nix#codex-alpha
+
+# Install it beside the stable version
+nix profile add github:sadjow/codex-cli-nix#codex-alpha
+```
+
+- The command is `codex-alpha`, so `codex` stays on the stable version.
+- Both commands use the same settings and sessions in `~/.codex`. To keep them apart, set `CODEX_HOME` to another existing directory for `codex-alpha`.
+- It is updated once a day, after the new alpha passes a test on Linux and macOS. OpenAI often publishes several alphas a day, so some are skipped.
+- It uses the native binary and runs on the same platforms as `codex`, but alphas are not tested on Intel Macs.
+- It has no version tags and is not in the binary cache. Nix downloads OpenAI's binary instead, so there is nothing to compile. To stay on one alpha, pin a commit of this repository.
+- Right after a stable release, the newest alpha can be older than `codex` until OpenAI publishes the next one.
+
 ### Intel Macs
 
 [![Intel Mac](https://github.com/sadjow/codex-cli-nix/actions/workflows/intel-mac.yml/badge.svg)](https://github.com/sadjow/codex-cli-nix/actions/workflows/intel-mac.yml)
@@ -225,6 +246,8 @@ The automated update workflow runs:
 - Every hour (on the hour) UTC
 - On manual trigger via GitHub Actions UI
 
+The separate **Update Alpha** workflow runs once a day. It tests the newest alpha on Linux and macOS, then commits `alpha.json` directly to `main`. A broken alpha never holds back a stable release.
+
 ### Manual Updates
 
 For manual updates:
@@ -241,6 +264,11 @@ For manual updates:
    Or update to a specific version:
    ```bash
    ./scripts/update.sh --version 0.144.3  # Replace with the desired version
+   ```
+
+   Or update `codex-alpha` to the latest alpha:
+   ```bash
+   ./scripts/update.sh --alpha
    ```
 3. Test the build:
    ```bash
