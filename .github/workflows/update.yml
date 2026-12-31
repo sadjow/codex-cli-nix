@@ -32,7 +32,7 @@ jobs:
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
-        CURRENT_VERSION=$(grep 'version = ' package.nix | cut -d'"' -f2 | head -1)
+        CURRENT_VERSION=$(jq -r .version release.json)
         echo "Current version: $CURRENT_VERSION"
         echo "current_version=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
 
@@ -79,7 +79,7 @@ jobs:
           This PR updates Codex from version ${{ steps.check.outputs.current_version }} to ${{ steps.check.outputs.new_version }}.
 
           ### Changes
-          - Updated `version` in `package.nix`
+          - Updated `version` in `release.json`
           - Updated native codex package hashes for all platforms
           - Updated npm tarball and node platform dependency hashes
 

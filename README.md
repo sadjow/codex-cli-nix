@@ -206,7 +206,6 @@ The native `codex` package still installs on Intel Macs, but they are not offici
 - **Node.js Alternative**: Optional Node.js runtime for compatibility
 - **Shell Completions**: Bash, Fish, and Zsh completions included with the default native package
 - **Version Pinning**: Ensures consistent behavior across different environments
-- **Auto-update Protection**: Prevents unexpected updates that might break your workflow
 - **Cross-platform Support**: Pre-built binaries for Linux (x86_64 and ARM64) and macOS (ARM64)
 
 ## Development
@@ -224,6 +223,9 @@ nix build
 
 # Enter development shell
 nix develop
+
+# Build the packages and check the version they report
+nix flake check
 
 # Run package and release-workflow regression checks
 nix develop -c python3 -m unittest discover -s tests
@@ -304,11 +306,6 @@ On macOS, Codex may ask for permissions after each Nix update because the binary
    ```
 2. Add `~/.local/bin` to your PATH
 3. Always run `codex` from `~/.local/bin/codex`
-
-The wrapper script sets a consistent executable path to help prevent macOS permission resets.
-
-### SSL certificate errors
-The package automatically configures SSL certificates from the Nix store.
 
 ## Repository Settings
 

@@ -1,3 +1,4 @@
+import json
 import os
 import pathlib
 import re
@@ -55,7 +56,7 @@ class UpdateSummaryTest(unittest.TestCase):
         steps = {step.get('name'): step for step in workflow['jobs']['check-update']['steps']}
         with tempfile.TemporaryDirectory() as workdir:
             runner = pathlib.Path(workdir)
-            (runner / 'package.nix').write_text('version = "0.176.0";\n')
+            (runner / 'release.json').write_text('{"version": "0.176.0"}\n')
             gh = runner / 'gh'
             gh.write_text('#!/bin/sh\nexit 1\n')
             gh.chmod(0o755)
@@ -140,7 +141,7 @@ class CreateVersionTagStepsTest(unittest.TestCase):
         return result.stdout.strip()
 
     def commit_release(self, version):
-        (self.maintainer / 'package.nix').write_text(f'version = "{version}";\n')
+        (self.maintainer / 'release.json').write_text(json.dumps({'version': version}))
         self.git(self.maintainer, 'add', '-A')
         self.git(self.maintainer, 'commit', '-qm', f'Release {version}')
         return self.git(self.maintainer, 'rev-parse', 'HEAD')
